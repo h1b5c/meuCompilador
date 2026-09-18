@@ -1,6 +1,14 @@
 //Programa em pascal
 
 program HelloWorld;
+var
+  x : int;
+  nome: string;
 begin
+  x := 6 + 7;
+  nome := 'Henrique';
+
   writeln('Hello, World!');
+  writeln('Hello, ' + nome);
+  writeln(x + '!!');
 end.
