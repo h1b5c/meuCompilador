@@ -1,7 +1,7 @@
 from lexico import *
 from sintatico import *
 
-programa = open("programa.txt", "r")
+programa = open("programa.pas", "r")
 
 Tabela = {
     'palavra': [],
