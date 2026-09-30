@@ -2,7 +2,7 @@
 
 program HelloWorld;
 var
-  x : int;
+  x : integer;
   nome: string;
 begin
   x := 6 + 7;
