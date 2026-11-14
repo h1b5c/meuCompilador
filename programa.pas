@@ -5,6 +5,7 @@ var
   x : integer;
   nome: string;
 begin
+  x := 100.101;
   x := 6 + 7;
   nome := 'Henrique';
 

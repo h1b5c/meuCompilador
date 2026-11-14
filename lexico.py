@@ -500,13 +500,20 @@ def classificar_palavra(palavra):
     retorno = 'V'
 
     # NÚMERO
+    
     if palavra[0] in '0123456789':
-        retorno = 'N'
+        partes = palavra.split('.')
 
-        for caractere in palavra:
-            if caractere not in '0123456789':
-                retorno = 'E'
-                break
+        if len(partes) == 1 and partes[0].isdigit():
+            retorno = 'N'
+
+        elif (len(partes) == 2
+            and partes[0].isdigit()
+            and partes[1].isdigit()):
+            retorno = 'N'
+
+        else:
+            retorno = 'E'
 
     else:
         estado = 'S0'
@@ -668,6 +675,13 @@ def separar_tokens(linha, comentario):
         # ..
 
         if caractere == '.':
+
+            if (palavra != "" and palavra.isdigit() and i + 1 < len(linha) and linha[i + 1].isdigit()):
+
+                palavra += '.'
+                i += 1
+                continue
+
             if palavra != "":
                 tokens.append(palavra)
                 palavra = ""
