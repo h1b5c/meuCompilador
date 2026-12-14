@@ -1,7 +1,16 @@
 # ANALISADOR SINTÁTICO
 
+from copy import deepcopy
+
 pos_sintatico = 0
 erros_sintaticos = []
+
+# Informações recolhidas durante a análise para futura utilização
+# pelo analisador semântico.
+informacoes_semanticas = {
+    "variaveis_globais": [],
+    "funcoes": [],
+}
 
 # Grupos de operadores e tipos usados pela gramática.
 OPERADORES_RELACIONAIS = ("=", "<>", "<", "<=", ">", ">=")
@@ -46,7 +55,6 @@ def aceita(palavra):
     return False
 
 def aceita_uma_das(palavras):
-    """Consome o token atual se ele estiver entre as palavras informadas."""
     atual = palavra_atual()
 
     if atual is not None and atual.upper() in palavras:
@@ -56,7 +64,6 @@ def aceita_uma_das(palavras):
 
 
 def aceita_classe(classe):
-    """Consome o token atual se ele pertencer à classe informada."""
     if classe_atual() == classe:
         avancar_sintatico()
         return True
@@ -106,6 +113,11 @@ def estado_declaracoes():
 
     if aceita("VAR") and not estado_var():
         return False
+
+    # Uma seção pode conter várias declarações FUNCTION.
+    while aceita("FUNCTION"):
+        if not estado_funcao():
+            return False
 
     if not espera("BEGIN"):
         return False
@@ -159,66 +171,192 @@ def estado_type():
 
     return True
 
-def estado_tipo():
-    if aceita_classe("V"):
-        return True
+def ler_tipo():
+    atual = palavra_atual()
+
+    if classe_atual() == "V":
+        avancar_sintatico()
+        return atual.upper()
 
     if aceita("ARRAY"):
         if not espera("["):
-            return False
+            return None
 
         if not aceita_classe("N"):
             erro_sintatico("Esperado número no início do ARRAY.")
-            return False
+            return None
+        inicio = Tabela["palavra"][pos_sintatico - 1]
 
         if not espera(".."):
-            return False
+            return None
 
         if not aceita_classe("N"):
             erro_sintatico("Esperado número no final do ARRAY.")
-            return False
+            return None
+        fim = Tabela["palavra"][pos_sintatico - 1]
 
-        if not espera("]"):
-            return False
+        if not espera("]") or not espera("OF"):
+            return None
 
-        if not espera("OF"):
-            return False
+        tipo_elemento = ler_tipo()
+        if tipo_elemento is None:
+            return None
 
-        return estado_tipo()
+        return f"ARRAY[{inicio}..{fim}] OF {tipo_elemento}"
 
     if aceita_uma_das(TIPOS_PRIMITIVOS):
-        return True
+        return atual.upper()
 
     erro_sintatico(f"Tipo inválido '{palavra_atual()}'.")
-    return False
+    return None
 
-def estado_var():
+def estado_tipo():
+    return ler_tipo() is not None
+
+def estado_var(destino=None):
     while classe_atual() == "V":
-        if not estado_lista_variaveis():
+        declaracoes = estado_lista_variaveis()
+        if declaracoes is None:
             return False
 
         if not espera(":"):
             return False
 
-        if not estado_tipo():
+        tipo = ler_tipo()
+        if tipo is None:
             return False
 
         if not espera(";"):
             return False
 
+        for nome, linha in declaracoes:
+            simbolo = {
+                "nome": nome,
+                "tipo": tipo,
+                "linha": linha,
+            }
+            if destino is None:
+                informacoes_semanticas["variaveis_globais"].append(simbolo)
+            else:
+                destino["variaveis_locais"].append(simbolo)
+
     return True
 
 def estado_lista_variaveis():
-    if not aceita_classe("V"):
+    if classe_atual() != "V":
         erro_sintatico("Esperado variável.")
-        return False
+        return None
+
+    declaracoes = []
+    declaracoes.append((palavra_atual().upper(), linha_sintatico()))
+    avancar_sintatico()
 
     while aceita(","):
-        if not aceita_classe("V"):
+        if classe_atual() != "V":
             erro_sintatico("Esperado variável depois de ','.")
+            return None
+
+        declaracoes.append((palavra_atual().upper(), linha_sintatico()))
+        avancar_sintatico()
+
+    return declaracoes
+
+def estado_parametros_formais():
+    parametros = []
+
+    if palavra_atual() == ")":
+        return parametros
+
+    while True:
+        modo = "REFERENCIA" if aceita("VAR") else "VALOR"
+
+        nomes = estado_lista_variaveis()
+        if nomes is None:
+            return None
+
+        if not espera(":"):
+            return None
+
+        tipo = ler_tipo()
+        if tipo is None:
+            return None
+
+        for nome, linha in nomes:
+            parametros.append({
+                "nome": nome,
+                "tipo": tipo,
+                "modo": modo,
+                "linha": linha,
+            })
+
+        if not aceita(";"):
+            break
+
+        if palavra_atual() == ")":
+            erro_sintatico("Esperado parâmetro depois de ';'.")
+            return None
+
+    return parametros
+
+def estado_declaracoes_funcao(funcao):
+    if aceita("CONST") and not estado_const():
+        return False
+
+    if aceita("TYPE") and not estado_type():
+        return False
+
+    if aceita("VAR") and not estado_var(destino=funcao):
+        return False
+
+    if not espera("BEGIN"):
+        return False
+
+    if not lista_comandos():
+        return False
+
+    if not espera("END"):
+        return False
+
+    # Em Pascal, a declaração da função termina com ';' após o END.
+    return espera(";")
+
+def estado_funcao():
+    if classe_atual() != "V":
+        erro_sintatico("Esperado nome da função.")
+        return False
+
+    nome = palavra_atual().upper()
+    linha_funcao = linha_sintatico()
+    avancar_sintatico()
+
+    parametros = []
+    if aceita("("):
+        parametros = estado_parametros_formais()
+        if parametros is None:
+            return False
+        if not espera(")"):
             return False
 
-    return True
+    if not espera(":"):
+        return False
+
+    tipo_retorno = ler_tipo()
+    if tipo_retorno is None:
+        return False
+
+    if not espera(";"):
+        return False
+
+    funcao = {
+        "nome": nome,
+        "tipo_retorno": tipo_retorno,
+        "linha": linha_funcao,
+        "parametros": parametros,
+        "variaveis_locais": [],
+    }
+    informacoes_semanticas["funcoes"].append(funcao)
+
+    return estado_declaracoes_funcao(funcao)
 
 def eh_inicio_comando():
     atual = palavra_atual()
@@ -434,8 +572,22 @@ def estado_termo():
     return True
 
 def estado_fator():
-    if (aceita_classe("V") or aceita_classe("N")
-            or aceita_classe("L")):
+    # Identificadores podem representar variáveis ou chamadas de função.
+    if aceita_classe("V"):
+        if aceita("("):
+            if palavra_atual() != ")":
+                if not estado_expressao():
+                    return False
+
+                while aceita(","):
+                    if not estado_expressao():
+                        return False
+
+            return espera(")")
+
+        return True
+
+    if aceita_classe("N") or aceita_classe("L"):
         return True
 
     if aceita("NIL"):
@@ -452,12 +604,17 @@ def estado_fator():
     erro_sintatico(f"Esperado fator, encontrado '{palavra_atual()}'.")
     return False
 
+def obter_informacoes_semanticas():
+    return deepcopy(informacoes_semanticas)
+
 def classificador_sintatico(T):
     global pos_sintatico, Tabela
 
     Tabela = T
     pos_sintatico = 0
     erros_sintaticos.clear()
+    informacoes_semanticas["variaveis_globais"].clear()
+    informacoes_semanticas["funcoes"].clear()
 
     if not Tabela["palavra"]:
         print("\nTabela de tokens vazia.")
@@ -478,4 +635,3 @@ def classificador_sintatico(T):
         print("-", erro)
 
     return False
-

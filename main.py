@@ -3,7 +3,6 @@ from sintatico import *
 
 print("\n\n")
 print("================= ANÁLISE LÉXICA - INÍCIO =================")
-
 Tabela = {
     'palavra': [],
     'linha': [],
@@ -16,15 +15,16 @@ programa.close()
 
 imprimir_tabela(Tabela)
 print("================= ANÁLISE LÉXICA - FIM =================")
-
-
 print("\n\n")
 
 
 print("================= ANÁLISE SINTÁTICA - Início =================")
-
 classificador_sintatico(Tabela)
-
 print("================= ANÁLISE SINTÁTICA - FIM =================")
+print("\n\n")
 
+
+print("================= ANÁLISE SEMÂNTICA - Início =================")
+classificador_sintatico(Tabela)
+print("================= ANÁLISE SEMÂNTICA - FIM =================")
 print("\n\n")
