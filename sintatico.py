@@ -9,6 +9,8 @@ erros_sintaticos = []
 # pelo analisador semântico.
 informacoes_semanticas = {
     "variaveis_globais": [],
+    "constantes": [],
+    "tipos": [],
     "funcoes": [],
 }
 
@@ -24,10 +26,12 @@ def palavra_atual():
         return None
     return Tabela["palavra"][pos_sintatico]
 
+
 def classe_atual():
     if pos_sintatico >= len(Tabela["classe"]):
         return None
     return Tabela["classe"][pos_sintatico]
+
 
 def linha_sintatico():
     if pos_sintatico < len(Tabela["linha"]):
@@ -37,14 +41,17 @@ def linha_sintatico():
         return Tabela["linha"][-1]
     return 0
 
+
 def avancar_sintatico():
     global pos_sintatico
 
     if pos_sintatico < len(Tabela["palavra"]):
         pos_sintatico += 1
 
+
 def erro_sintatico(mensagem):
     erros_sintaticos.append(f"Linha {linha_sintatico()}: {mensagem}")
+
 
 def aceita(palavra):
     atual = palavra_atual()
@@ -54,7 +61,9 @@ def aceita(palavra):
         return True
     return False
 
+
 def aceita_uma_das(palavras):
+    """Consome o token atual se ele estiver entre as palavras informadas."""
     atual = palavra_atual()
 
     if atual is not None and atual.upper() in palavras:
@@ -64,10 +73,12 @@ def aceita_uma_das(palavras):
 
 
 def aceita_classe(classe):
+    """Consome o token atual se ele pertencer à classe informada."""
     if classe_atual() == classe:
         avancar_sintatico()
         return True
     return False
+
 
 def erro_esperado(descricao):
     atual = palavra_atual()
@@ -77,6 +88,7 @@ def erro_esperado(descricao):
     else:
         erro_sintatico(f"Esperado {descricao}, encontrado '{atual}'.")
 
+
 def espera(palavra):
     if aceita(palavra):
         return True
@@ -84,12 +96,14 @@ def espera(palavra):
     erro_esperado(f"'{palavra}'")
     return False
 
+
 def espera_classe(classe):
     if aceita_classe(classe):
         return True
 
     erro_esperado(f"token da classe '{classe}'")
     return False
+
 
 def estado_s0_programa():
     if not espera("PROGRAM"):
@@ -103,6 +117,7 @@ def estado_s0_programa():
         return False
 
     return estado_declaracoes()
+
 
 def estado_declaracoes():
     if aceita("CONST") and not estado_const():
@@ -130,18 +145,51 @@ def estado_declaracoes():
 
     return espera(".")
 
-def estado_const():
-    while aceita_classe("V"):
+def estado_const(destino=None):
+    """Analisa constantes e registra seus nomes e tipos para o semântico."""
+    while classe_atual() == "V":
+        nome = palavra_atual().upper()
+        linha = linha_sintatico()
+        avancar_sintatico()
+
         if not espera("="):
             return False
 
+        inicio_valor = pos_sintatico
         if not estado_valor():
             return False
+        fim_valor = pos_sintatico
+
+        palavras = Tabela["palavra"][inicio_valor:fim_valor]
+        classes = Tabela["classe"][inicio_valor:fim_valor]
+        valor = " ".join(palavras)
+        tipo = None
+
+        if palavras:
+            primeiro = palavras[0]
+            if classes[0] == "N":
+                tipo = "REAL" if "." in primeiro else "INTEGER"
+            elif classes[0] == "L":
+                conteudo = primeiro[1:-1]
+                tipo = "CHAR" if len(conteudo) == 1 else "STRING"
+            elif primeiro.upper() in ("TRUE", "FALSE"):
+                tipo = "BOOLEAN"
 
         if not espera(";"):
             return False
 
+        simbolo = {
+            "nome": nome,
+            "tipo": tipo,
+            "valor": valor,
+            "linha": linha,
+        }
+        destino_lista = (informacoes_semanticas["constantes"]
+                         if destino is None else destino["constantes"])
+        destino_lista.append(simbolo)
+
     return True
+
 
 def estado_valor():
     if (aceita_classe("N") or aceita_classe("V")
@@ -158,20 +206,42 @@ def estado_valor():
     erro_sintatico(f"Valor inválido '{palavra_atual()}'.")
     return False
 
-def estado_type():
-    while aceita_classe("V"):
+
+def estado_type(destino=None):
+    """Analisa aliases de tipos e os disponibiliza ao analisador semântico."""
+    while classe_atual() == "V":
+        nome = palavra_atual().upper()
+        linha = linha_sintatico()
+        avancar_sintatico()
+
         if not espera("="):
             return False
 
-        if not estado_tipo():
+        tipo_base = ler_tipo()
+        if tipo_base is None:
             return False
 
         if not espera(";"):
             return False
 
+        simbolo = {
+            "nome": nome,
+            "tipo": tipo_base,
+            "linha": linha,
+        }
+        destino_lista = (informacoes_semanticas["tipos"]
+                         if destino is None else destino["tipos"])
+        destino_lista.append(simbolo)
+
     return True
 
+
 def ler_tipo():
+    """Consome um tipo e devolve sua representação textual.
+
+    Exemplos: INTEGER, REAL, MEU_TIPO ou ARRAY[1..10] OF INTEGER.
+    Devolve None quando encontra um tipo inválido.
+    """
     atual = palavra_atual()
 
     if classe_atual() == "V":
@@ -210,10 +280,17 @@ def ler_tipo():
     erro_sintatico(f"Tipo inválido '{palavra_atual()}'.")
     return None
 
+
 def estado_tipo():
+    """Mantém a interface booleana usada pelas regras existentes."""
     return ler_tipo() is not None
 
 def estado_var(destino=None):
+    """Analisa declarações VAR.
+
+    Sem destino, registra as variáveis no nível global.
+    Quando destino é o dicionário de uma função, registra variáveis locais.
+    """
     while classe_atual() == "V":
         declaracoes = estado_lista_variaveis()
         if declaracoes is None:
@@ -242,7 +319,9 @@ def estado_var(destino=None):
 
     return True
 
+
 def estado_lista_variaveis():
+    """Lê uma lista como A, B, C e devolve (nome, linha) de cada item."""
     if classe_atual() != "V":
         erro_sintatico("Esperado variável.")
         return None
@@ -261,7 +340,13 @@ def estado_lista_variaveis():
 
     return declaracoes
 
+
 def estado_parametros_formais():
+    """Analisa parâmetros formais separados por ';'.
+
+    Cada seção aceita, por exemplo, N: INTEGER ou VAR K: INTEGER.
+    Também aceita listas de nomes: A, B: INTEGER.
+    """
     parametros = []
 
     if palavra_atual() == ")":
@@ -298,11 +383,13 @@ def estado_parametros_formais():
 
     return parametros
 
+
 def estado_declaracoes_funcao(funcao):
-    if aceita("CONST") and not estado_const():
+    """Analisa declarações locais e o bloco de uma função."""
+    if aceita("CONST") and not estado_const(destino=funcao):
         return False
 
-    if aceita("TYPE") and not estado_type():
+    if aceita("TYPE") and not estado_type(destino=funcao):
         return False
 
     if aceita("VAR") and not estado_var(destino=funcao):
@@ -320,7 +407,9 @@ def estado_declaracoes_funcao(funcao):
     # Em Pascal, a declaração da função termina com ';' após o END.
     return espera(";")
 
+
 def estado_funcao():
+    """Analisa a declaração de uma função Pascal e registra sua assinatura."""
     if classe_atual() != "V":
         erro_sintatico("Esperado nome da função.")
         return False
@@ -353,12 +442,15 @@ def estado_funcao():
         "linha": linha_funcao,
         "parametros": parametros,
         "variaveis_locais": [],
+        "constantes": [],
+        "tipos": [],
     }
     informacoes_semanticas["funcoes"].append(funcao)
 
     return estado_declaracoes_funcao(funcao)
 
 def eh_inicio_comando():
+    """Verifica se o token atual pode iniciar um comando Pascal."""
     atual = palavra_atual()
 
     if classe_atual() == "V":
@@ -368,10 +460,13 @@ def eh_inicio_comando():
         "IF", "WHILE", "FOR", "REPEAT", "BEGIN"
     }
 
+
 def erro_ponto_virgula_ausente():
+    """Registra erro quando um novo comando aparece sem o separador ';'."""
     erro_sintatico(
         f"Esperado ';' antes do comando '{palavra_atual()}'."
     )
+
 
 def lista_comandos():
     if palavra_atual() == "END":
@@ -396,6 +491,7 @@ def lista_comandos():
             return False
 
         return True
+
 
 def estado_comando():
     atual = palavra_atual()
@@ -422,6 +518,7 @@ def estado_comando():
     erro_sintatico(f"Comando inesperado '{atual}'.")
     return False
 
+
 def estado_variaveis():
     avancar_sintatico()
 
@@ -442,6 +539,7 @@ def estado_variaveis():
     erro_sintatico("Esperado ':=' ou '(' depois da variável.")
     return False
 
+
 def estado_if():
     if not espera("IF"):
         return False
@@ -460,6 +558,7 @@ def estado_if():
 
     return True
 
+
 def estado_while():
     if not espera("WHILE"):
         return False
@@ -471,6 +570,7 @@ def estado_while():
         return False
 
     return estado_comando()
+
 
 def estado_for():
     if not espera("FOR"):
@@ -497,6 +597,7 @@ def estado_for():
         return False
 
     return estado_comando()
+
 
 def estado_repeat():
     if not espera("REPEAT"):
@@ -526,6 +627,7 @@ def estado_repeat():
 
     return estado_expressao()
 
+
 def estado_begin_end():
     if not espera("BEGIN"):
         return False
@@ -534,6 +636,7 @@ def estado_begin_end():
         return False
 
     return espera("END")
+
 
 def estado_expressao():
     if not estado_expressao_simples():
@@ -545,6 +648,7 @@ def estado_expressao():
             return False
 
     return True
+
 
 def estado_expressao_simples():
     if palavra_atual() in ("+", "-"):
@@ -560,6 +664,7 @@ def estado_expressao_simples():
 
     return True
 
+
 def estado_termo():
     if not estado_fator():
         return False
@@ -570,6 +675,7 @@ def estado_termo():
             return False
 
     return True
+
 
 def estado_fator():
     # Identificadores podem representar variáveis ou chamadas de função.
@@ -605,7 +711,12 @@ def estado_fator():
     return False
 
 def obter_informacoes_semanticas():
+    """Devolve uma cópia das declarações recolhidas pelo sintático.
+
+    A estrutura será utilizada pelo analisador semântico na próxima etapa.
+    """
     return deepcopy(informacoes_semanticas)
+
 
 def classificador_sintatico(T):
     global pos_sintatico, Tabela
@@ -614,6 +725,8 @@ def classificador_sintatico(T):
     pos_sintatico = 0
     erros_sintaticos.clear()
     informacoes_semanticas["variaveis_globais"].clear()
+    informacoes_semanticas["constantes"].clear()
+    informacoes_semanticas["tipos"].clear()
     informacoes_semanticas["funcoes"].clear()
 
     if not Tabela["palavra"]:

@@ -5,11 +5,11 @@ var
   x : integer;
   nome: string;
 begin
-  x := 100.101;
+  x := 100;
   x := 6 + 7;
   nome := 'Henrique';
 
   writeln('Hello, World!');
-  writeln('Hello, ' + nome);
-  writeln(x + '!!');
+  writeln('Hello, ', nome);
+  writeln(x, '!!');
 end.
